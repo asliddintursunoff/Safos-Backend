@@ -2,19 +2,57 @@
 Receipt printing.
 
 The bot used to put the whole receipt into the "🖨 Print" button url. For long orders
-that url is bigger than Telegram allows ("Reply markup is too long"). Now the bot can
-use a short signed link to this service instead, and we redirect to exactly the same
-print page with exactly the same data, so the printed result does not change.
+that url is bigger than Telegram allows ("Reply markup is too long"). Now the bot uses
+a short signed link to this service instead.
+
+This service serves the print page itself. It used to redirect to a page on GitHub Pages
+with the receipt in the url, but GitHub answers "414 URI Too Long" above ~8000 characters
+(about 10 products), and that page crashed on any "%" in the text. Here the receipt is
+inside the page, so its size and content do not matter. The page hands the same data to
+the RawBT app (rawbt://) as before, so the printed result does not change.
 """
 import hashlib
 import hmac
-import urllib.parse
+import json
 from datetime import datetime
 from typing import Optional
 
 from app.core.config import settings
 
-PRINT_PAGE_URL = "https://asliddintursunoff.github.io/url-redirect/print.html"
+# __RECEIPT__ is replaced with the receipt as a JSON string
+PRINT_PAGE_HTML = r"""<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order Print</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; text-align: center; }
+    #print { display: block; padding: 18px; border-radius: 10px; background: #1a73e8;
+             color: #fff; font-size: 20px; text-decoration: none; }
+  </style>
+</head>
+<body>
+<a id="print" href="#">🖨 Chop etish</a>
+<p>Chop etish o'zi boshlanmasa, tugmani bosing. Telefonda RawBT ilovasi o'rnatilgan bo'lishi kerak.</p>
+<script>
+const receipt = __RECEIPT__;
+const pad = (n) => n.toString().padStart(2, "0");
+const now = new Date();
+const formatted = pad(now.getDate()) + "-" + pad(now.getMonth() + 1) + "-" + now.getFullYear() +
+  " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
+
+// Insert after "Olingan vaqt" line
+const text = receipt.replace(/(Olingan vaqt.*\n)/i, (line) => line + "Topshirilgan: " + formatted + "\n");
+
+const url = "rawbt://" + encodeURIComponent(text);
+// the browser may block opening an app without a tap, then the button is used
+document.getElementById("print").href = url;
+window.location.href = url;
+</script>
+</body>
+</html>
+"""
 
 
 def _secret() -> bytes:
@@ -39,10 +77,11 @@ def public_base_url() -> Optional[str]:
 
 
 def signed_print_url(order_id: int) -> Optional[str]:
-    base = public_base_url()
-    if not base or order_id is None:
+    """Print link; only the path ("/print/orders/...") when the public address is not
+    configured, the bot then adds the backend address it already uses (API_URL)."""
+    if order_id is None:
         return None
-    return f"{base}/print/orders/{order_id}?t={sign_order_id(order_id)}"
+    return f"{public_base_url() or ''}/print/orders/{order_id}?t={sign_order_id(order_id)}"
 
 
 def _fmt_dt(value) -> str:
@@ -143,5 +182,9 @@ def build_receipt_text(order) -> str:
     return "".join(lines)
 
 
-def build_print_page_url(order) -> str:
-    return f"{PRINT_PAGE_URL}?data={urllib.parse.quote(build_receipt_text(order))}"
+def build_print_page(order) -> str:
+    # json.dumps escapes control and non-ascii characters; "<" is escaped so that a name
+    # like "</script>" can not break out of the script
+    receipt = json.dumps(build_receipt_text(order)).replace("<", "\\u003c")
+    return PRINT_PAGE_HTML.replace("__RECEIPT__", receipt)
+

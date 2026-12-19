@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from typing import List, Optional
@@ -12,7 +12,7 @@ from app.models.order import Order
 from app.core.security import get_current_user
 from app.core.auth import require_admin, require_self_or_admin,require_self_or_dostavchik_or_admin,require_dostavchik_or_admin
 from app.services.order import calculate_total_items
-from app.services.printing import verify_order_signature, build_print_page_url
+from app.services.printing import verify_order_signature, build_print_page
 router = APIRouter()
 # no X-Api-Key here: opened from the Telegram print button, protected by a signed token instead
 public_router = APIRouter()
@@ -173,4 +173,5 @@ def print_order(order_id: int, t: str = Query(...), db: Session = Depends(get_db
     order = crud.get_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Zakaz topilmadi")
-    return RedirectResponse(build_print_page_url(order), status_code=307)
+    # no-store: the order may be edited between two prints
+    return HTMLResponse(build_print_page(order), headers={"Cache-Control": "no-store"})

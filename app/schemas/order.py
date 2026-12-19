@@ -69,7 +69,7 @@ class OrderOut(BaseModel):
     user_message_id: Optional[int] = None
     channel_chat_id: Optional[str] = None
     channel_message_id: Optional[int] = None
-    # short signed link that opens the same print page (used when the long print url does not fit in Telegram)
+    # short signed link that opens the print page (only the path when PUBLIC_URL / RAILWAY_PUBLIC_DOMAIN is not set)
     print_url: Optional[str] = None
     class Config:
         from_attributes = True
